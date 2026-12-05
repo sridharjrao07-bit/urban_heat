@@ -1,4 +1,4 @@
-import type { AdjacencyList, BypassSuggestion, NetworkAnalysis, Pipeline, WaterGraph, WaterNode } from './types';
+import type { AdjacencyList, BypassSuggestion, NetworkAnalysis, NodeState, Pipeline, WaterGraph, WaterNode } from './types';
 
 const weightOf = (edge: Pipeline) => edge.status === 'active' ? 1 : edge.status === 'leaking' ? 10 : Number.POSITIVE_INFINITY;
 
@@ -57,24 +57,22 @@ function routeGraph(nodes: WaterNode[], edges: Pipeline[]): RouteResult {
   return { paths, parents, distances, order, bfs };
 }
 
-function allActive(graph: WaterGraph): Pipeline[] {
-  return graph.edges.map((edge) => ({ ...edge, status: 'active', leakRate: 0, overloaded: false, isRerouted: false, currentLoad: 0 }));
-}
-
 function reachableIds(nodes: WaterNode[], edges: Pipeline[]): Set<string> {
   return new Set(routeGraph(nodes, edges).paths.keys());
 }
 
 function vulnerabilityAudit(graph: WaterGraph, supplied: Set<string>) {
-  const neighborhoods = graph.nodes.filter((node) => node.type === 'neighbourhood' && supplied.has(node.id));
+  const allNeighborhoods = graph.nodes.filter((node) => node.type === 'neighbourhood');
+  const currentlySupplied = allNeighborhoods.filter((node) => supplied.has(node.id));
   const bridgeRisks = graph.edges.filter((edge) => edge.status === 'active').flatMap((edge) => {
     const after = reachableIds(graph.nodes, graph.edges.filter((candidate) => candidate.id !== edge.id));
-    const affected = neighborhoods.filter((node) => !after.has(node.id));
+    const affected = currentlySupplied.filter((node) => !after.has(node.id));
     return affected.length ? [{ edgeId: edge.id, affectedNodes: affected.map((node) => node.id), affectedPopulation: affected.reduce((sum, node) => sum + (node.population ?? 0), 0) }] : [];
   }).sort((a, b) => b.affectedPopulation - a.affectedPopulation || a.edgeId.localeCompare(b.edgeId));
-  const totalPopulation = neighborhoods.reduce((sum, node) => sum + (node.population ?? 0), 0) || 1;
+  const totalPopulation = allNeighborhoods.reduce((sum, node) => sum + (node.population ?? 0), 0) || 1;
+  const unservedPopulation = allNeighborhoods.filter((node) => !supplied.has(node.id)).reduce((sum, node) => sum + (node.population ?? 0), 0);
   const worstCasePopulation = bridgeRisks[0]?.affectedPopulation ?? 0;
-  const resilience = Math.max(0, Math.min(100, Math.round(100 - 40 * worstCasePopulation / totalPopulation)));
+  const resilience = Math.max(0, Math.min(100, Math.round(100 - 60 * unservedPopulation / totalPopulation - 40 * worstCasePopulation / totalPopulation)));
   const grade: NetworkAnalysis['grade'] = resilience >= 90 ? 'A' : resilience >= 80 ? 'B' : resilience >= 70 ? 'C' : resilience >= 60 ? 'D' : 'F';
   return { bridgeRisks, resilience, grade };
 }
@@ -100,13 +98,7 @@ export function analyzeNetwork(graph: WaterGraph, baselinePaths?: Map<string, st
     }
   }
   const overloadedEdges = new Set(graph.edges.filter((edge) => edge.status === 'active' && (edgeLoads.get(edge.id) ?? 0) > edge.capacity).map((edge) => edge.id));
-  const reroutedEdges = new Set<string>();
-  for (const path of reroutedPaths.values()) for (let i = 1; i < path.length; i++) {
-    const edge = graph.edges.find((item) => (item.source === path[i - 1] && item.target === path[i]) || (item.target === path[i - 1] && item.source === path[i]));
-    if (edge) reroutedEdges.add(edge.id);
-  }
-
-  const states = new Map<string, NetworkAnalysis['states'] extends Map<string, infer S> ? S : never>();
+  const states = new Map<string, NodeState>();
   for (const node of graph.nodes) {
     if (!routes.paths.has(node.id)) { states.set(node.id, 'disconnected'); continue; }
     const path = routes.paths.get(node.id)!;

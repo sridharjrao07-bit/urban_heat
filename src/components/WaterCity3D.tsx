@@ -27,7 +27,7 @@ export interface WaterCity3DProps {
 type Clickable = THREE.Object3D & { userData: { pick?: 'node' | 'edge' | 'ground'; id?: string } };
 type ParticleFlight = { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; offset: number; speed: number; edgeId:string };
 type LeakDrop = { mesh: THREE.Mesh; center: THREE.Vector3; phase: number; velocity: number; edgeId:string };
-type EdgeVisual = {aId:string;bId:string;pipe:THREE.Mesh;trench:THREE.Mesh;collider:THREE.Mesh;road:THREE.Mesh;markings:THREE.Mesh[];valve:THREE.Group;label:THREE.Sprite;rerouteLabel?:THREE.Sprite};
+type EdgeVisual = {aId:string;bId:string;pipe:THREE.Mesh;trench:THREE.Mesh;collider:THREE.Mesh;road:THREE.Mesh;markings:THREE.Mesh[];valve:THREE.Group;label:THREE.Sprite;rerouteLabel?:THREE.Sprite;lights:Array<{t:number;post:THREE.Mesh;lamp:THREE.Mesh}>};
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const mapPoint = (x: number, y: number, height = 0) => new THREE.Vector3((x - 500) / 45, height, (y - 310) / 45);
 const mat = (color: string | number, roughness = .48, options: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...options });
@@ -64,8 +64,9 @@ function cylinderBetween(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector
 export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, theme, xrayLevel, selectedNodeId, selectedEdgeId, highlightedRoute, bypass, bridgeIds, traversalNodeId, showLabels, onSelectNode, onSelectEdge, onPlace, onMove, onHover }: WaterCity3DProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const coordinateSignature=graph.nodes.map(node=>`${node.id}:${node.x.toFixed(1)},${node.y.toFixed(1)}`).join('|');
-  const visualSignature=JSON.stringify({nodes:graph.nodes.map(node=>[node.id,node.type,analysis.states.get(node.id)]),edges:graph.edges.map(edge=>[edge.id,edge.source,edge.target,edge.status,edge.capacity,analysis.edgeLoads.get(edge.id),analysis.overloadedEdges.has(edge.id),analysis.reroutedPaths.size]),parents:Array.from(analysis.parents.entries()),reroutes:Array.from(analysis.reroutedPaths.keys()),bridges:Array.from(bridgeIds??[]),selectedNodeId,selectedEdgeId,theme,showLabels,bypass,highlightedRoute,xrayLevel});
-  const runtime = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; content: THREE.Group; raycaster: THREE.Raycaster; pointer: THREE.Vector2; clickable: Clickable[]; flights: ParticleFlight[]; leaks: LeakDrop[]; rings: Array<{ mesh: THREE.Mesh; phase: number }>; traversalRings:Map<string,THREE.Mesh>; rotators:THREE.Object3D[]; goal: THREE.Vector3; targetGoal: THREE.Vector3; targetFocus: THREE.Vector3; theme: 'day'|'night'; raf: number; hovered?: THREE.Object3D; ground: THREE.Mesh; draggingNodeId: string|null; nodeGroups:Map<string,THREE.Group>; edgeVisuals:Map<string,EdgeVisual> } | null>(null);
+  const cameraSignature=cameraMode==='street'?`street:${selectedNodeId??''}:${selectedEdgeId??''}:${coordinateSignature}`:cameraMode;
+  const visualSignature=JSON.stringify({nodes:graph.nodes.map(node=>[node.id,node.type,analysis.states.get(node.id)]),edges:graph.edges.map(edge=>[edge.id,edge.source,edge.target,edge.status,edge.capacity,analysis.edgeLoads.get(edge.id),analysis.overloadedEdges.has(edge.id),analysis.reroutedPaths.size]),parents:Array.from(analysis.parents.entries()),reroutes:Array.from(analysis.reroutedPaths.keys()),bridges:Array.from(bridgeIds??[]),selectedNodeId,selectedEdgeId,theme,showLabels,bypass,highlightedRoute,xrayLevel,bypassCoordinates:bypass?coordinateSignature:null});
+  const runtime = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; content: THREE.Group; raycaster: THREE.Raycaster; pointer: THREE.Vector2; clickable: Clickable[]; flights: ParticleFlight[]; leaks: LeakDrop[]; rings: Array<{ mesh: THREE.Mesh; phase: number }>; traversalRings:Map<string,THREE.Mesh>; rotators:THREE.Object3D[]; goal: THREE.Vector3; targetFocus: THREE.Vector3; cameraTransition:boolean; theme: 'day'|'night'; raf: number; ground: THREE.Mesh; draggingNodeId: string|null; nodeGroups:Map<string,THREE.Group>; edgeVisuals:Map<string,EdgeVisual> } | null>(null);
   const interaction = useRef({editorMode,onSelectNode,onSelectEdge,onPlace,onMove,onHover});
   interaction.current = {editorMode,onSelectNode,onSelectEdge,onPlace,onMove,onHover};
 
@@ -85,8 +86,9 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
     const content = new THREE.Group(); scene.add(content);
     const raycaster = new THREE.Raycaster(); raycaster.params.Line = { threshold: .35 };
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 28), mat('#c6d2d4', .94)); ground.rotation.x = -Math.PI / 2; ground.position.y = -.42; ground.userData.pick = 'ground'; scene.add(ground);
-    const rt = { renderer, scene, camera, controls, content, raycaster, pointer: new THREE.Vector2(), clickable: [] as Clickable[], flights: [] as ParticleFlight[], leaks: [] as LeakDrop[], rings: [] as Array<{mesh:THREE.Mesh;phase:number}>, goal: camera.position.clone(), targetGoal: new THREE.Vector3(), targetFocus: new THREE.Vector3(), theme, raf: 0, ground, draggingNodeId:null as string|null, nodeGroups:new Map<string,THREE.Group>(), edgeVisuals:new Map<string,EdgeVisual>(), traversalRings:new Map<string,THREE.Mesh>(), rotators:[] as THREE.Object3D[] };
+    const rt = { renderer, scene, camera, controls, content, raycaster, pointer: new THREE.Vector2(), clickable: [] as Clickable[], flights: [] as ParticleFlight[], leaks: [] as LeakDrop[], rings: [] as Array<{mesh:THREE.Mesh;phase:number}>, goal: camera.position.clone(), targetFocus: new THREE.Vector3(), cameraTransition:true, theme, raf: 0, ground, draggingNodeId:null as string|null, nodeGroups:new Map<string,THREE.Group>(), edgeVisuals:new Map<string,EdgeVisual>(), traversalRings:new Map<string,THREE.Mesh>(), rotators:[] as THREE.Object3D[] };
     runtime.current = rt;
+    const stopTransition=()=>{rt.cameraTransition=false};controls.addEventListener('start',stopTransition);
     const resize = () => { if (!host) return; camera.aspect = host.clientWidth / Math.max(1, host.clientHeight); camera.updateProjectionMatrix(); renderer.setSize(host.clientWidth, host.clientHeight); };
     const observer = new ResizeObserver(resize); observer.observe(host);
     const handlePointer = (event: PointerEvent) => {
@@ -99,13 +101,14 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
       }
       const hit = raycaster.intersectObjects([...rt.clickable, ground], true)[0];
       if (event.type === 'pointermove') {
-        renderer.domElement.style.cursor = hit ? (current.editorMode === 'delete' ? 'not-allowed' : 'pointer') : current.editorMode === 'location' ? 'crosshair' : 'grab';
-        const object = hit?.object as Clickable | undefined;
-        const kind = object?.userData?.pick;
-        current.onHover(kind === 'node' || kind === 'edge' ? kind : null);
+        let hoveredObject:THREE.Object3D|null=hit?.object??null;while(hoveredObject&&!hoveredObject.userData.pick)hoveredObject=hoveredObject.parent;
+        const hoveredKind=(hoveredObject?.userData as {pick?:string}|undefined)?.pick;
+        const actionable=hoveredKind==='node'||hoveredKind==='edge';
+        renderer.domElement.style.cursor=actionable?(current.editorMode==='delete'?'not-allowed':'pointer'):current.editorMode==='location'?'crosshair':current.editorMode==='delete'?'default':'grab';
+        current.onHover(hoveredKind==='node'||hoveredKind==='edge'?hoveredKind:null);
         return;
       }
-      if(event.type==='pointerup'){rt.draggingNodeId=null;rt.controls.enabled=true;return;}
+      if(event.type==='pointerup'||event.type==='pointercancel'){rt.draggingNodeId=null;rt.controls.enabled=true;return;}
       if (!hit) return;
       let object: THREE.Object3D | null = hit.object; while (object && !object.userData.pick) object = object.parent;
       const data = object?.userData as { pick?: string; id?: string } | undefined;
@@ -115,11 +118,11 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
         const point = hit.point; current.onPlace(500 + point.x * 45, 310 + point.z * 45);
       }
     };
-    renderer.domElement.addEventListener('pointermove', handlePointer); renderer.domElement.addEventListener('pointerdown', handlePointer); renderer.domElement.addEventListener('pointerup', handlePointer);
+    renderer.domElement.addEventListener('pointermove', handlePointer); renderer.domElement.addEventListener('pointerdown', handlePointer); renderer.domElement.addEventListener('pointerup', handlePointer); renderer.domElement.addEventListener('pointercancel',handlePointer);
     let last = performance.now();
     const animate = (now: number) => {
       rt.raf = requestAnimationFrame(animate); const dt = Math.min(.05, (now - last) / 1000); last = now;
-      camera.position.lerp(rt.goal, cameraMode === 'street' ? .045 : .022); controls.target.lerp(rt.targetFocus, .04); controls.update();
+      if(rt.cameraTransition){camera.position.lerp(rt.goal,.045);controls.target.lerp(rt.targetFocus,.045);if(camera.position.distanceToSquared(rt.goal)<.0009&&controls.target.distanceToSquared(rt.targetFocus)<.0009){camera.position.copy(rt.goal);controls.target.copy(rt.targetFocus);rt.cameraTransition=false}}controls.update();
       const time = now * .001;
       for (const flight of rt.flights) { const t = (time * flight.speed + flight.offset) % 1; flight.mesh.position.lerpVectors(flight.from, flight.to, t); }
       for (const drop of rt.leaks) { drop.phase += dt * drop.velocity; if (drop.phase > 1) drop.phase = 0; drop.mesh.position.set(drop.center.x + Math.sin(drop.phase * 24) * .06, drop.center.y + drop.phase * 2.7, drop.center.z + Math.cos(drop.phase * 18) * .06); (drop.mesh.material as THREE.MeshStandardMaterial).opacity = 1 - drop.phase * .65; }
@@ -128,7 +131,7 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
       renderer.render(scene, camera);
     };
     rt.raf = requestAnimationFrame(animate);
-    return () => { cancelAnimationFrame(rt.raf); observer.disconnect(); renderer.domElement.removeEventListener('pointermove', handlePointer); renderer.domElement.removeEventListener('pointerdown', handlePointer); renderer.domElement.removeEventListener('pointerup', handlePointer); controls.dispose(); disposeGroup(content); ground.geometry.dispose(); (ground.material as THREE.Material).dispose(); renderer.dispose(); renderer.domElement.remove(); runtime.current = null; };
+    return () => { cancelAnimationFrame(rt.raf); observer.disconnect(); renderer.domElement.removeEventListener('pointermove', handlePointer); renderer.domElement.removeEventListener('pointerdown', handlePointer); renderer.domElement.removeEventListener('pointerup', handlePointer);renderer.domElement.removeEventListener('pointercancel',handlePointer); controls.removeEventListener('start',stopTransition);controls.dispose(); disposeGroup(content); ground.geometry.dispose(); (ground.material as THREE.Material).dispose(); renderer.dispose(); renderer.domElement.remove(); runtime.current = null; };
   }, []);
 
   useEffect(() => {
@@ -152,7 +155,7 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
     const grid = new THREE.GridHelper(40, 48, night ? '#1b3850' : '#96afb4', night ? '#152d40' : '#a6b9b9'); grid.position.y = -.405; content.add(grid);
     for (let i=0;i<5;i++) { const radius=3.2+i*1.15; const curve=new THREE.EllipseCurve(-5.7, -1.2, radius*1.25, radius*.62, 0, Math.PI*2, false, .2); const pts=curve.getPoints(96).map(p=>new THREE.Vector3(p.x,-.395,p.y)); const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:night?'#19445a':'#88aeb3',transparent:true,opacity:.13}));content.add(line); }
     const highlightedEdges = new Set<string>(); if(highlightedRoute) for(let i=1;i<highlightedRoute.length;i++){const e=graph.edges.find(item=>(item.source===highlightedRoute[i-1]&&item.target===highlightedRoute[i])||(item.target===highlightedRoute[i-1]&&item.source===highlightedRoute[i]));if(e)highlightedEdges.add(e.id)}
-    const roadMat = mat(night ? '#192433' : '#7b8990', .92);roadMat.transparent=xrayLevel>0;roadMat.opacity=xrayLevel>0?Math.max(.06,1-xrayLevel):1; const roadMark = new THREE.MeshBasicMaterial({color:night?'#b6d4d4':'#f1e8ce',transparent:true,opacity:.38});
+    const roadMat = mat(night ? '#192433' : '#7b8990', .92);roadMat.transparent=true;roadMat.opacity=xrayLevel>0?Math.max(.06,1-xrayLevel):.68;roadMat.depthWrite=false; const roadMark = new THREE.MeshBasicMaterial({color:night?'#b6d4d4':'#f1e8ce',transparent:true,opacity:.38});
     for (const edge of graph.edges) {
       const aNode=graph.nodes.find(n=>n.id===edge.source), bNode=graph.nodes.find(n=>n.id===edge.target); if(!aNode||!bNode)continue;
       const a=mapPoint(aNode.x,aNode.y,.02), b=mapPoint(bNode.x,bNode.y,.02); const direction=new THREE.Vector3().subVectors(b,a); const length=direction.length();
@@ -174,12 +177,12 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
       if(bridgeIds?.has(edge.id)){const hazard=addMesh(valveGroup,new THREE.TorusGeometry(.38,.025,6,24),new THREE.MeshBasicMaterial({color:'#facc15',transparent:true,opacity:.9}));hazard.rotation.x=Math.PI/2;rt.rotators.push(hazard);}
       const valveCollider=addMesh(valveGroup,new THREE.CylinderGeometry(.53,.53,.56,12),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));valveCollider.userData.pick='edge';valveCollider.userData.id=edge.id;clickable.push(valveCollider as Clickable);
       const pipeCollider=addMesh(content,new THREE.CylinderGeometry(.22,.22,1,8),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));cylinderBetween(pipeCollider,a,b);pipeCollider.userData.pick='edge';pipeCollider.userData.id=edge.id;clickable.push(pipeCollider as Clickable);
-      const label=makeLabel(`${edge.label} · ${Math.round(analysis.edgeLoads.get(edge.id)??0)}/${edge.capacity} L/S`,color,theme); label.position.copy(midpoint).add(new THREE.Vector3(0,.34,0));label.scale.set(2.5,.42,1); content.add(label);const rerouteLabel=rerouted?makeLabel('REROUTED · BACKUP FLOW',colors.violet,theme):undefined;if(rerouteLabel){rerouteLabel.position.copy(midpoint).add(new THREE.Vector3(0,.75,0));rerouteLabel.scale.set(2.15,.34,1);content.add(rerouteLabel)}rt.edgeVisuals.set(edge.id,{aId:edge.source,bId:edge.target,pipe,trench,collider:pipeCollider,road,markings:roadMarkings,valve:valveGroup,label,rerouteLabel});
+      const label=makeLabel(`${edge.label} · ${Math.round(analysis.edgeLoads.get(edge.id)??0)}/${edge.capacity} L/S`,color,theme); label.position.copy(midpoint).add(new THREE.Vector3(0,.34,0));label.scale.set(2.5,.42,1); content.add(label);const rerouteLabel=rerouted?makeLabel('REROUTED · BACKUP FLOW',colors.violet,theme):undefined;if(rerouteLabel){rerouteLabel.position.copy(midpoint).add(new THREE.Vector3(0,.75,0));rerouteLabel.scale.set(2.15,.34,1);content.add(rerouteLabel)}rt.edgeVisuals.set(edge.id,{aId:edge.source,bId:edge.target,pipe,trench,collider:pipeCollider,road,markings:roadMarkings,valve:valveGroup,label,rerouteLabel,lights:[]});
       if(edge.status==='leaking'){
         const plume=addMesh(content,new THREE.ConeGeometry(.22,.7,9,1,true),new THREE.MeshBasicMaterial({color:colors.leak,transparent:true,opacity:.22,side:THREE.DoubleSide}),midpoint.clone().setY(.38));
         for(let i=0;i<9;i++){const drop=addMesh(content,new THREE.SphereGeometry(.04+Math.random()*.025,8,6),new THREE.MeshStandardMaterial({color:'#fbbf24',emissive:'#f59e0b',emissiveIntensity:1.7,transparent:true}));const center=midpoint.clone();center.y=.32;leaks.push({mesh:drop,center,phase:Math.random(),velocity:.35+Math.random()*.55,edgeId:edge.id});}
       }
-      const parent=analysis.parents.get(aNode.id)===bNode.id?aNode:analysis.parents.get(bNode.id)===aNode.id?bNode:null;
+      const parent=analysis.parents.get(aNode.id)===bNode.id?bNode:analysis.parents.get(bNode.id)===aNode.id?aNode:null;
       if((parent&&edge.status==='active'||parent&&edge.status==='leaking')&&!dim){
         const from=mapPoint(parent!.x,parent!.y,-.12), child=mapPoint(parent!.id===aNode.id?bNode.x:aNode.x,parent!.id===aNode.id?bNode.y:aNode.y,-.12);
         const particleColor=rerouted?colors.violet:edge.status==='leaking'?colors.leak:colors.active;
@@ -189,6 +192,7 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
     }
     // City blocks, distinctive utility landmarks, and neighborhood streetscape.
     for(const node of graph.nodes){const p=mapPoint(node.x,node.y,0);const status=analysis.states.get(node.id)??'healthy';const isSelected=node.id===selectedNodeId;const stateColor=status==='disconnected'?'#f43f5e':status==='reduced'?'#f59e0b':status==='rerouted'?'#a855f7':node.type==='neighbourhood'?'#10b981':'#06b6d4';const root=new THREE.Group();root.position.copy(p);rt.nodeGroups.set(node.id,root);root.userData.pick='node';root.userData.id=node.id;content.add(root);addPick(root,'node',node.id);
+      if(xrayLevel<.99){
       if(node.type==='reservoir'){
         const base=addMesh(root,new THREE.CylinderGeometry(1.55,1.8,.42,36),mat(night?'#566674':'#aebbb9',.88));base.position.y=.18;
         const mid=addMesh(root,new THREE.CylinderGeometry(1.26,1.5,.3,36),mat(night?'#657781':'#c4ccca',.85));mid.position.y=.48;
@@ -224,6 +228,7 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
         }
         if(status==='disconnected'){const beacon=addMesh(root,new THREE.SphereGeometry(.105,12,10),new THREE.MeshStandardMaterial({color:'#fb7185',emissive:'#f43f5e',emissiveIntensity:3}));beacon.position.set(0,2.1,0);const beam=addMesh(root,new THREE.CylinderGeometry(.018,.15,.55,10),new THREE.MeshBasicMaterial({color:'#fb7185',transparent:true,opacity:.2}));beam.position.y=1.82;}
       }
+      }
       const pad=addMesh(root,new THREE.CylinderGeometry(node.type==='neighbourhood'?1.38:1.22,node.type==='neighbourhood'?1.38:1.22,.035,32),new THREE.MeshStandardMaterial({color:stateColor,emissive:stateColor,emissiveIntensity:isSelected?1.2:.28,transparent:true,opacity:isSelected?.38:.14}));pad.position.y=.015;
       const outline=addMesh(root,new THREE.TorusGeometry(node.type==='neighbourhood'?1.35:1.2,.018,5,40),new THREE.MeshBasicMaterial({color:stateColor,transparent:true,opacity:isSelected?.95:.46}));outline.rotation.x=Math.PI/2;outline.position.y=.04;
       const pulse=addMesh(root,new THREE.TorusGeometry(1.35,.035,7,40),new THREE.MeshBasicMaterial({color:'#67e8f9',transparent:true,opacity:0}));pulse.rotation.x=Math.PI/2;pulse.position.y=.12;pulse.visible=false;rt.traversalRings.set(node.id,pulse);rings.push({mesh:pulse,phase:0});
@@ -233,12 +238,12 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
     }
     if(bypass){const a=graph.nodes.find(node=>node.id===bypass.sourceId),b=graph.nodes.find(node=>node.id===bypass.targetId);if(a&&b){const start=mapPoint(a.x,a.y,.8),end=mapPoint(b.x,b.y,.8),mid=start.clone().add(end).multiplyScalar(.5);mid.y+=1.4;const curve=new THREE.QuadraticBezierCurve3(start,mid,end);const preview=addMesh(content,new THREE.TubeGeometry(curve,44,.045,8,false),new THREE.MeshBasicMaterial({color:'#10b981',transparent:true,opacity:.88}));const points=curve.getPoints(30);const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineDashedMaterial({color:'#6ee7b7',dashSize:.22,gapSize:.15,transparent:true,opacity:.9}));line.computeLineDistances();content.add(line);}}
     // Theme-aware approach lamps along streets.
-    for(const edge of graph.edges){const a=graph.nodes.find(n=>n.id===edge.source),b=graph.nodes.find(n=>n.id===edge.target);if(!a||!b)continue;for(const t of [.18,.82]){const p=mapPoint(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,0);const post=addMesh(content,new THREE.CylinderGeometry(.018,.025,.63,6),mat('#687a86',.45));post.position.set(p.x,.31,p.z);const lamp=addMesh(content,new THREE.SphereGeometry(.075,7,6),new THREE.MeshStandardMaterial({color:night?'#fbd38d':'#d8e4df',emissive:night?'#ffd38a':'#879aa0',emissiveIntensity:night?1.7:.15}));lamp.position.set(p.x,.65,p.z);}}
+    if(xrayLevel<.99)for(const edge of graph.edges){const a=graph.nodes.find(n=>n.id===edge.source),b=graph.nodes.find(n=>n.id===edge.target),visual=rt.edgeVisuals.get(edge.id);if(!a||!b||!visual)continue;for(const t of [.18,.82]){const p=mapPoint(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,0);const post=addMesh(content,new THREE.CylinderGeometry(.018,.025,.63,6),mat('#687a86',.45));post.position.set(p.x,.31,p.z);const lamp=addMesh(content,new THREE.SphereGeometry(.075,7,6),new THREE.MeshStandardMaterial({color:night?'#fbd38d':'#d8e4df',emissive:night?'#ffd38a':'#879aa0',emissiveIntensity:night?1.7:.15}));lamp.position.set(p.x,.65,p.z);visual.lights.push({t,post,lamp})}}
   }, [visualSignature]);
 
   useEffect(()=>{const rt=runtime.current;if(!rt)return;for(const [id,ring] of rt.traversalRings){const current=id===traversalNodeId;ring.visible=current;const material=ring.material as THREE.MeshBasicMaterial;material.opacity=current?.7:0;ring.scale.setScalar(.72)}},[traversalNodeId,visualSignature]);
 
-  useEffect(()=>{const rt=runtime.current;if(!rt)return;for(const node of graph.nodes){const root=rt.nodeGroups.get(node.id);if(root)root.position.copy(mapPoint(node.x,node.y,0))}for(const [id,visual] of rt.edgeVisuals){const aNode=graph.nodes.find(node=>node.id===visual.aId),bNode=graph.nodes.find(node=>node.id===visual.bId);if(!aNode||!bNode)continue;const a=mapPoint(aNode.x,aNode.y,.02),b=mapPoint(bNode.x,bNode.y,.02),direction=new THREE.Vector3().subVectors(b,a),length=direction.length(),mid=a.clone().add(b).multiplyScalar(.5);visual.road.position.copy(mid);visual.road.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),direction.clone().normalize());visual.road.scale.x=length;for(let i=0;i<visual.markings.length;i++){const t=.08+i*.13;visual.markings[i].position.lerpVectors(a,b,t);visual.markings[i].position.y=.045;visual.markings[i].quaternion.copy(visual.road.quaternion)}const pipeA=mapPoint(aNode.x,aNode.y,-.22),pipeB=mapPoint(bNode.x,bNode.y,-.22);cylinderBetween(visual.pipe,pipeA,pipeB);cylinderBetween(visual.trench,pipeA,pipeB);cylinderBetween(visual.collider,pipeA,pipeB);const middle=pipeA.clone().add(pipeB).multiplyScalar(.5);middle.y=.12;visual.valve.position.copy(middle);visual.label.position.copy(middle).add(new THREE.Vector3(0,.34,0));if(visual.rerouteLabel)visual.rerouteLabel.position.copy(middle).add(new THREE.Vector3(0,.75,0));for(const flight of rt.flights.filter(f=>f.edgeId===id)){const source=analysis.parents.get(aNode.id)===bNode.id?bNode:analysis.parents.get(bNode.id)===aNode.id?aNode:null;if(source){flight.from=mapPoint(source.x,source.y,-.12);flight.to=mapPoint(source.id===aNode.id?bNode.x:aNode.x,source.id===aNode.id?bNode.y:aNode.y,-.12)}}for(const drop of rt.leaks.filter(item=>item.edgeId===id)){drop.center.copy(middle).setY(.32)}}},[coordinateSignature]);
+  useEffect(()=>{const rt=runtime.current;if(!rt)return;for(const node of graph.nodes){const root=rt.nodeGroups.get(node.id);if(root)root.position.copy(mapPoint(node.x,node.y,0))}for(const [id,visual] of rt.edgeVisuals){const aNode=graph.nodes.find(node=>node.id===visual.aId),bNode=graph.nodes.find(node=>node.id===visual.bId);if(!aNode||!bNode)continue;const a=mapPoint(aNode.x,aNode.y,.02),b=mapPoint(bNode.x,bNode.y,.02),direction=new THREE.Vector3().subVectors(b,a),length=direction.length(),mid=a.clone().add(b).multiplyScalar(.5);visual.road.position.copy(mid);visual.road.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),direction.clone().normalize());visual.road.scale.x=length;for(let i=0;i<visual.markings.length;i++){const t=.08+i*.13;visual.markings[i].position.lerpVectors(a,b,t);visual.markings[i].position.y=.045;visual.markings[i].quaternion.copy(visual.road.quaternion)}const pipeA=mapPoint(aNode.x,aNode.y,-.22),pipeB=mapPoint(bNode.x,bNode.y,-.22);cylinderBetween(visual.pipe,pipeA,pipeB);cylinderBetween(visual.trench,pipeA,pipeB);cylinderBetween(visual.collider,pipeA,pipeB);const middle=pipeA.clone().add(pipeB).multiplyScalar(.5);middle.y=.12;visual.valve.position.copy(middle);visual.label.position.copy(middle).add(new THREE.Vector3(0,.34,0));if(visual.rerouteLabel)visual.rerouteLabel.position.copy(middle).add(new THREE.Vector3(0,.75,0));for(const flight of rt.flights.filter(f=>f.edgeId===id)){const source=analysis.parents.get(aNode.id)===bNode.id?bNode:analysis.parents.get(bNode.id)===aNode.id?aNode:null;if(source){flight.from=mapPoint(source.x,source.y,-.12);flight.to=mapPoint(source.id===aNode.id?bNode.x:aNode.x,source.id===aNode.id?bNode.y:aNode.y,-.12)}}for(const drop of rt.leaks.filter(item=>item.edgeId===id)){drop.center.copy(middle).setY(.32)}for(const light of visual.lights){const p=mapPoint(aNode.x+(bNode.x-aNode.x)*light.t,aNode.y+(bNode.y-aNode.y)*light.t,0);light.post.position.set(p.x,.31,p.z);light.lamp.position.set(p.x,.65,p.z)}}},[coordinateSignature]);
 
   useEffect(() => {
     const rt = runtime.current; if (!rt) return;
@@ -251,10 +256,13 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
       rt.controls.minDistance=2.8;rt.controls.maxDistance=11;rt.controls.maxPolarAngle=Math.PI*.49;
     }else if(cameraMode==='xray'){position=new THREE.Vector3(0,25,.01);focus=center;rt.controls.maxPolarAngle=Math.PI*.48;}
     else {position=new THREE.Vector3(15,16,19);focus=center;rt.controls.minDistance=5;rt.controls.maxDistance=44;rt.controls.maxPolarAngle=Math.PI*.48;}
-    rt.goal.copy(position);rt.targetFocus.copy(focus);rt.controls.target.lerp(focus,.12);
-    const groundMaterial=rt.ground.material as THREE.MeshStandardMaterial;
+    rt.goal.copy(position);rt.targetFocus.copy(focus);rt.cameraTransition=true;
+  }, [cameraSignature]);
+
+  useEffect(()=>{
+    const rt=runtime.current;if(!rt)return;const groundMaterial=rt.ground.material as THREE.MeshStandardMaterial;
     groundMaterial.transparent=xrayLevel>0;groundMaterial.opacity=1-xrayLevel;groundMaterial.color.set(xrayLevel>0?'#075273':theme==='night'?'#101c2b':'#c5d0ce');groundMaterial.needsUpdate=true;
-  }, [cameraMode, selectedNodeId, selectedEdgeId, graph, theme, xrayLevel]);
+  },[xrayLevel,theme]);
 
   return <div className="water-city-host" ref={hostRef} data-mode={editorMode} />;
 }

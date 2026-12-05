@@ -1,17 +1,15 @@
 import { useState } from 'react';
-import { Database, Factory, Home, Droplets, X, AlertTriangle } from 'lucide-react';
+import { Database, Factory, Home, Droplets } from 'lucide-react';
 import type { EditorMode, NetworkAnalysis, Pipeline, WaterGraph } from '../lib/types';
 
 interface Props {
   graph: WaterGraph; analysis: NetworkAnalysis; mode: EditorMode; selectedNodeId?: string; selectedEdgeId?: string; highlightedRoute?: string[]; bypass?: {sourceId:string;targetId:string}|null; bridgeIds?:Set<string>;
   onSelectNode:(id:string)=>void;onSelectEdge:(id:string)=>void;onPlace:(x:number,y:number)=>void;onMove:(id:string,x:number,y:number)=>void;
 }
-const colorOf=(type:string)=>type==='reservoir'?'#38bdf8':type==='treatment'?'#2dd4bf':type==='tank'?'#818cf8':'#34d399';
 const stateColor=(state:string)=>state==='disconnected'?'#f43f5e':state==='reduced'?'#f59e0b':state==='rerouted'?'#a855f7':'#10b981';
 export default function BlueprintView({graph,analysis,mode,selectedNodeId,selectedEdgeId,highlightedRoute,bypass,bridgeIds,onSelectNode,onSelectEdge,onPlace,onMove}:Props){
   const [dragId,setDragId]=useState<string|null>(null);
   const [dragOffset,setDragOffset]=useState({x:0,y:0});
-  const [pointer,setPointer]=useState<{x:number;y:number}|null>(null);
   const screenPoint=(event:React.PointerEvent<SVGElement>)=>{const svg=(event.currentTarget as SVGElement).ownerSVGElement??event.currentTarget;const rect=svg.getBoundingClientRect();return{x:((event.clientX-rect.left)/rect.width)*1000,y:((event.clientY-rect.top)/rect.height)*620}};
   const related=(edge:Pipeline)=>highlightedRoute?.some((id,i)=>i>0&&((highlightedRoute[i-1]===edge.source&&id===edge.target)||(highlightedRoute[i-1]===edge.target&&id===edge.source)))??false;
   const point=(id:string)=>graph.nodes.find(n=>n.id===id);
@@ -42,7 +40,6 @@ export default function BlueprintView({graph,analysis,mode,selectedNodeId,select
           {node.type==='neighbourhood'&&<text y="69" textAnchor="middle" className="bp-demand">{node.population?.toLocaleString()} RES · {node.demand} L/S</text>}
           {picked&&<circle r="35" fill="none" stroke="#efffff" strokeWidth="1" strokeDasharray="3 4"/>}
         </g>})}
-      {pointer&&mode==='location'&&<circle cx={pointer.x} cy={pointer.y} r="16" fill="none" stroke="#10b981" strokeDasharray="4 4"/>}
     </svg>
     <div className="blueprint-legend"><span><i className="lg-source"/>Source / treatment</span><span><i className="lg-storage"/>Storage</span><span><i className="lg-healthy"/>Supplied</span><span><i className="lg-leak"/>Leak / outage</span><span><i className="lg-violet"/>Backup route</span></div>
   </div>
