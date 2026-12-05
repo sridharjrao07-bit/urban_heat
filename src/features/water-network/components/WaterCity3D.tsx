@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { BypassSuggestion, CameraMode, EditorMode, NetworkAnalysis, Pipeline, WaterGraph } from '../lib/types';
+import type { BypassSuggestion, CameraMode, EditorMode, NetworkAnalysis, Pipeline, WaterGraph } from '../model/types';
 
 export interface WaterCity3DProps {
   graph: WaterGraph;

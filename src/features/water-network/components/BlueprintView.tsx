@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Database, Factory, Home, Droplets } from 'lucide-react';
-import type { EditorMode, NetworkAnalysis, Pipeline, WaterGraph } from '../lib/types';
+import type { EditorMode, NetworkAnalysis, Pipeline, WaterGraph } from '../model/types';
 
 interface Props {
   graph: WaterGraph; analysis: NetworkAnalysis; mode: EditorMode; selectedNodeId?: string; selectedEdgeId?: string; highlightedRoute?: string[]; bypass?: {sourceId:string;targetId:string}|null; bridgeIds?:Set<string>;

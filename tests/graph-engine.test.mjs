@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeNetwork, buildAdjacencyList, findEmergencyBypass, makePipeline } from '../src/lib/graph-engine.ts';
-import { freshCity } from '../src/lib/presets.ts';
+import { analyzeNetwork, buildAdjacencyList, findEmergencyBypass, makePipeline } from '../src/features/water-network/model/graph-engine.ts';
+import { freshCity } from '../src/features/water-network/model/presets.ts';
 
 const withEdgeStatus = (graph, statusById) => ({
   ...graph,

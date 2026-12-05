@@ -4,11 +4,11 @@ import {
   GitBranch, Gauge, Home, Layers3, LocateFixed, Map, Moon, Move3D, Plus, RotateCcw, ScanLine,
   Shield, ShieldAlert, Sparkles, Sun, Waves, Wrench, X, Zap,
 } from 'lucide-react';
-import WaterCity3D from './components/WaterCity3D';
-import BlueprintView from './components/BlueprintView';
-import { analyzeNetwork, findEmergencyBypass, makePipeline } from './lib/graph-engine';
-import { DEMO_SCENARIOS, freshCity } from './lib/presets';
-import type { BypassSuggestion, CameraMode, EdgeStatus, EditorMode, InspectorTab, NodeType, Pipeline, WaterGraph, WaterNode } from './lib/types';
+import WaterCity3D from './features/water-network/components/WaterCity3D';
+import BlueprintView from './features/water-network/components/BlueprintView';
+import { analyzeNetwork, findEmergencyBypass, makePipeline } from './features/water-network/model/graph-engine';
+import { DEMO_SCENARIOS, freshCity } from './features/water-network/model/presets';
+import type { BypassSuggestion, CameraMode, EdgeStatus, EditorMode, InspectorTab, NodeType, Pipeline, WaterGraph, WaterNode } from './features/water-network/model/types';
 
 const nodeTypes: {type:NodeType;label:string;Icon:typeof Droplets}[]=[{type:'reservoir',label:'Reservoir',Icon:Droplets},{type:'treatment',label:'Treatment',Icon:Factory},{type:'tank',label:'Tank',Icon:Database},{type:'neighbourhood',label:'Neighbourhood',Icon:Home}];
 const statusLabels:Record<EdgeStatus,string>={active:'Active',leaking:'Leaking',blocked:'Blocked',maintenance:'Maintenance'};
